@@ -13,18 +13,21 @@ namespace BongoClaim
 {
     public sealed class MainForm : Form
     {
-        private readonly Color Ink = Color.FromArgb(20, 25, 31), PanelColor = Color.FromArgb(29, 36, 43), Mint = Color.FromArgb(162, 238, 190), Muted = Color.FromArgb(156, 171, 181);
+        private readonly Color Ink = Color.FromArgb(15, 22, 30), PanelColor = Color.FromArgb(29, 40, 51), Mint = Color.FromArgb(144, 236, 195), Muted = Color.FromArgb(168, 185, 196);
         private TextBox folder;
         private Label status, fingerprint;
         private Button inspect, install, restore, browse, startup, steamCommand;
         private bool isBusy;
 
+        private Label activity;
+        private Label installedBadge;
+
         public MainForm()
         {
-            Text = "Bongo Cat Auto Cofres";
-            ClientSize = new Size(670, 805);
-            MinimumSize = new Size(670, 845);
-            MaximumSize = new Size(870, 845);
+            Text = "Bongo Cat Auto Chest · Centro de control";
+            ClientSize = new Size(720, 790);
+            MinimumSize = new Size(736, 829);
+            MaximumSize = new Size(736, 829);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -32,37 +35,127 @@ namespace BongoClaim
             ForeColor = Color.White;
             Font = new Font("Segoe UI", 10);
             AutoScaleMode = AutoScaleMode.Dpi;
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            var mark = TextLabel("ฅ", 31, Mint); mark.SetBounds(28, 22, 55, 60); Controls.Add(mark);
-            var brand = TextLabel("BONGO CAT: COFRES AUTOMÁTICOS", 17, Color.White); brand.Font = new Font("Segoe UI", 17, FontStyle.Bold); brand.SetBounds(91, 28, 490, 35); Controls.Add(brand);
-            var subtitle = TextLabel("Tu gato sigue jugando. Tus cofres se reclaman solos.", 10, Muted); subtitle.SetBounds(92, 66, 510, 24); Controls.Add(subtitle);
-            var badge = TextLabel("WINDOWS  /  v1.20", 8, Mint); badge.SetBounds(520, 34, 125, 22); Controls.Add(badge);
-            var rule = new Panel { BackColor = PanelColor }; rule.SetBounds(30, 110, 610, 1); Controls.Add(rule);
-            var heading = TextLabel("01   SELECCIONA EL JUEGO", 9, Muted); heading.SetBounds(30, 134, 400, 23); Controls.Add(heading);
-            folder = new TextBox { BackColor = PanelColor, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Carpeta del juego Bongo Cat" }; folder.SetBounds(30, 168, 493, 32); Controls.Add(folder);
-            browse = MakeButton("Buscar…", false, delegate { using (var dialog = new FolderBrowserDialog { Description = "Elige la carpeta que contiene BongoCat.exe", SelectedPath = folder.Text }) if (dialog.ShowDialog(this) == DialogResult.OK) { folder.Text = dialog.SelectedPath; CheckGame(); } }); browse.SetBounds(536, 165, 104, 34); Controls.Add(browse);
-            var hint = TextLabel("Elige la carpeta BongoCat, no BongoCat_Data ni Managed.", 9, Muted); hint.SetBounds(30, 207, 600, 22); Controls.Add(hint);
-            var card = new Panel { BackColor = PanelColor }; card.SetBounds(30, 247, 610, 109); Controls.Add(card);
-            var checkHeading = TextLabel("COMPROBACIÓN DE COMPATIBILIDAD", 8, Mint); checkHeading.SetBounds(17, 14, 570, 20); card.Controls.Add(checkHeading);
-            status = TextLabel("Comprobando la versión instalada…", 10, Color.White); status.SetBounds(17, 39, 572, 45); card.Controls.Add(status);
-            fingerprint = TextLabel("", 8, Muted); fingerprint.SetBounds(17, 86, 572, 17); card.Controls.Add(fingerprint);
-            var controlsHeading = TextLabel("02   CONTROLES DENTRO DEL JUEGO", 9, Muted); controlsHeading.SetBounds(30, 377, 610, 23); Controls.Add(controlsHeading);
-            var controlsLocation = TextLabel("Ajustes > General", 12, Mint); controlsLocation.SetBounds(30, 408, 610, 27); Controls.Add(controlsLocation);
-            var normalRow = TextLabel("Reclamar cofres normales y de emoji automáticamente · Abrir fichas", 10, Color.White); normalRow.SetBounds(30, 443, 610, 24); Controls.Add(normalRow);
-            var emoteRow = TextLabel("Conservar mascotas al reclamar · Editar puntuación", 10, Color.White); emoteRow.SetBounds(30, 471, 610, 24); Controls.Add(emoteRow);
-            var note = TextLabel("Atajos: F10 puntuación / F7 cofre normal / F9 cofre de emoji.", 9, Muted); note.SetBounds(30, 506, 610, 22); Controls.Add(note);
-            inspect = MakeButton("Comprobar", false, delegate { CheckGame(); }); inspect.SetBounds(30, 545, 120, 44); Controls.Add(inspect);
-            install = MakeButton("Instalar controles  →", true, delegate { RunChange(false); }); install.SetBounds(164, 545, 282, 44); Controls.Add(install);
-            restore = MakeButton("Restaurar original", false, delegate { RunChange(true); }); restore.SetBounds(460, 545, 180, 44); Controls.Add(restore);
-            var foot = TextLabel("Cierra Bongo Cat antes de instalar o restaurar. Reclamar consume tus\nfichas reales. Puedes cerrar esta herramienta al terminar.", 9, Muted); foot.SetBounds(30, 604, 610, 43); Controls.Add(foot);
-            steamCommand = MakeButton("Copiar comando de Steam", false, delegate { CopySteamCommand(); }); steamCommand.SetBounds(30, 655, 282, 38); Controls.Add(steamCommand);
-            var steamHint = TextLabel("Comprobar antes de cada inicio desde Steam.\nPégalo una vez en las opciones de lanzamiento.", 9, Muted); steamHint.SetBounds(326, 654, 314, 43); Controls.Add(steamHint);
-            startup = MakeButton("Reparación al iniciar Windows", false, delegate { RunStartupChange(); }); startup.SetBounds(30, 715, 282, 38); Controls.Add(startup);
-            var startupHint = TextLabel("Comprobar y reparar antes de abrir Bongo Cat\nal iniciar sesión. Opcional; cierra el juego primero.", 9, Muted); startupHint.SetBounds(326, 714, 314, 43); Controls.Add(startupHint);
-            var github = new LinkLabel { Text = "Código y descargas ↗", LinkColor = Mint, ActiveLinkColor = Color.White, VisitedLinkColor = Mint, BackColor = Ink, Font = new Font("Segoe UI", 9), AutoSize = true }; github.SetBounds(30, 775, 230, 20); Controls.Add(github); github.LinkClicked += delegate { Process.Start("https://github.com/pilahito/bongo-cat-auto-chest"); };
-            var offline = TextLabel("HERRAMIENTA LOCAL · SIN CUENTA · SIN SIMULAR TECLAS", 8, Muted); offline.SetBounds(342, 777, 310, 20); Controls.Add(offline);
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            
+            // Encabezado: el contenido importante está visible sin desplazamiento.
+            var hero = new Panel { BackColor = Color.FromArgb(30, 43, 53) };
+            hero.SetBounds(18, 18, 684, 115);
+            Controls.Add(hero);
+            var cat = TextLabel("ฅ", 34, Mint);
+            cat.SetBounds(20, 16, 55, 60);
+            hero.Controls.Add(cat);
+            var brand = TextLabel("Bongo Cat Auto Chest", 20, Color.White);
+            brand.Font = new Font("Segoe UI", 20, FontStyle.Bold);
+            brand.SetBounds(83, 15, 455, 35);
+            hero.Controls.Add(brand);
+            var subtitle = TextLabel("Centro de control · Cofres automáticos y restauración segura", 9, Muted);
+            subtitle.SetBounds(85, 58, 555, 22);
+            hero.Controls.Add(subtitle);
+            var version = TextLabel("UI 1.21", 9, Mint);
+            version.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+            version.SetBounds(585, 19, 80, 22);
+            hero.Controls.Add(version);
+            var strap = TextLabel("LOCAL  •  REVERSIBLE  •  SIN MACROS", 8, Mint);
+            strap.SetBounds(85, 85, 480, 20);
+            hero.Controls.Add(strap);
+
+            var game = MakeSection(18, 148, 684, 128, "1  ·  LOCALIZA BONGO CAT", "Elige la carpeta que contiene BongoCat.exe");
+            folder = new TextBox
+            {
+                BackColor = Color.FromArgb(19, 27, 35),
+                ForeColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = "Carpeta donde se instaló Bongo Cat"
+            };
+            folder.SetBounds(17, 74, 522, 30);
+            folder.TextChanged += delegate { if (!isBusy) CheckGame(); };
+            game.Controls.Add(folder);
+            browse = MakeButton("Examinar", false, delegate
+            {
+                using (var dialog = new FolderBrowserDialog
+                {
+                    Description = "Selecciona la carpeta que contiene BongoCat.exe",
+                    SelectedPath = Directory.Exists(folder.Text) ? folder.Text : ""
+                })
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                    {
+                        folder.Text = dialog.SelectedPath;
+                        CheckGame();
+                    }
+            });
+            browse.SetBounds(550, 72, 117, 34);
+            game.Controls.Add(browse);
+
+            var compat = MakeSection(18, 286, 684, 129, "2  ·  ESTADO DE COMPATIBILIDAD", "Solo instalamos en versiones verificadas");
+            installedBadge = TextLabel("SIN COMPROBAR", 9, Muted);
+            installedBadge.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+            installedBadge.SetBounds(505, 13, 165, 22);
+            installedBadge.TextAlign = ContentAlignment.MiddleRight;
+            compat.Controls.Add(installedBadge);
+            status = TextLabel("Localizando y comprobando el juego…", 11, Color.White);
+            status.SetBounds(17, 61, 647, 38);
+            compat.Controls.Add(status);
+            fingerprint = TextLabel("", 8, Muted);
+            fingerprint.SetBounds(17, 104, 650, 18);
+            compat.Controls.Add(fingerprint);
+
+            var actions = MakeSection(18, 425, 684, 142, "3  ·  INSTALAR O RESTAURAR", "Cierra el juego antes de aplicar cambios");
+            inspect = MakeButton("Comprobar", false, delegate { CheckGame(); });
+            inspect.SetBounds(17, 66, 144, 45);
+            actions.Controls.Add(inspect);
+            install = MakeButton("Instalar mod", true, delegate { RunChange(false); });
+            install.SetBounds(171, 66, 304, 45);
+            actions.Controls.Add(install);
+            restore = MakeButton("Restaurar original", false, delegate { RunChange(true); });
+            restore.SetBounds(485, 66, 182, 45);
+            actions.Controls.Add(restore);
+
+            var automation = MakeSection(18, 577, 684, 137, "4  ·  INICIO AUTOMÁTICO", "Elige cómo comprobar la instalación");
+            steamCommand = MakeButton("Copiar comando Steam", false, delegate { CopySteamCommand(); });
+            steamCommand.SetBounds(17, 63, 310, 42);
+            automation.Controls.Add(steamCommand);
+            startup = MakeButton("Activar reparación Windows", false, delegate { RunStartupChange(); });
+            startup.SetBounds(339, 63, 328, 42);
+            automation.Controls.Add(startup);
+
+            activity = TextLabel("Controles dentro del juego: Ajustes > General · Atajos F7/F9/F10", 9, Muted);
+            activity.SetBounds(23, 725, 670, 22);
+            Controls.Add(activity);
+            var github = new LinkLabel
+            {
+                Text = "GitHub · Código abierto ↗",
+                LinkColor = Mint,
+                ActiveLinkColor = Color.White,
+                VisitedLinkColor = Mint,
+                BackColor = Ink,
+                Font = new Font("Segoe UI", 9),
+                AutoSize = true
+            };
+            github.SetBounds(23, 754, 260, 20);
+            Controls.Add(github);
+            github.LinkClicked += delegate { Process.Start("https://github.com/pilahito/bongo-cat-auto-chest"); };
+            var foot = TextLabel("Tus fichas reales · Copia de seguridad antes de instalar", 8, Muted);
+            foot.TextAlign = ContentAlignment.MiddleRight;
+            foot.SetBounds(320, 752, 380, 20);
+            Controls.Add(foot);
+
             Shown += delegate { folder.Text = FindGame(); CheckGame(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e) { if (isBusy) e.Cancel = true; };
+        }
+
+        private Panel MakeSection(int x, int y, int width, int height, string heading, string subheading)
+        {
+            var panel = new Panel { BackColor = PanelColor };
+            panel.SetBounds(x, y, width, height);
+            Controls.Add(panel);
+            var title = TextLabel(heading, 10, Mint);
+            title.Font = new Font("Segoe UI", 10, FontStyle.Bold);
+            title.SetBounds(17, 12, 465, 23);
+            panel.Controls.Add(title);
+            var description = TextLabel(subheading, 9, Muted);
+            description.SetBounds(17, 37, width - 34, 20);
+            panel.Controls.Add(description);
+            return panel;
         }
 
         private Label TextLabel(string text, float size, Color color) { return new Label { Text = text, ForeColor = color, Font = new Font("Segoe UI", size), AutoSize = false }; }
@@ -81,15 +174,17 @@ namespace BongoClaim
             {
                 var result = PatchEngine.Inspect(PatchEngine.GameAssembly(folder.Text));
                 status.Text = result.Message; status.ForeColor = result.Supported ? Color.White : Color.FromArgb(255, 195, 154);
+                installedBadge.Text = !result.Supported ? "NO COMPATIBLE" : result.Installed ? "MOD INSTALADO" : "LISTO PARA INSTALAR";
+                installedBadge.ForeColor = result.Supported ? Mint : Color.FromArgb(255, 195, 154);
                 fingerprint.Text = result.Hash == null ? "" : "HUELLA DE VERSIÓN  " + result.Hash.Substring(0, 16).ToUpperInvariant();
-                install.Text = result.Installed ? (result.OwnedTokenControls ? "Controles instalados" : "Actualizar controles  →") : "Instalar controles  →";
+                install.Text = result.Installed ? (result.OwnedTokenControls ? "Mod instalado ✓" : "Actualizar mod") : "Instalar mod";
                 install.Enabled = result.Supported && (!result.Installed || !result.OwnedTokenControls);
                 restore.Enabled = File.Exists(Path.Combine(folder.Text, ".bongo-claim", "install.json"));
-                startup.Text = StartupLauncher.EnabledFor(folder.Text) ? "Desactivar reparación al inicio" : "Activar reparación al inicio";
+                startup.Text = StartupLauncher.EnabledFor(folder.Text) ? "Desactivar reparación Windows" : "Activar reparación Windows";
                 startup.Enabled = StartupLauncher.EnabledFor(folder.Text) || (result.Supported && result.OwnedTokenControls);
                 steamCommand.Enabled = result.Supported && result.OwnedTokenControls;
             }
-            catch (Exception ex) { status.Text = ex.Message; status.ForeColor = Color.FromArgb(255, 195, 154); install.Enabled = false; restore.Enabled = false; startup.Enabled = false; steamCommand.Enabled = false; }
+            catch (Exception ex) { status.Text = ex.Message; status.ForeColor = Color.FromArgb(255, 195, 154); installedBadge.Text = "ERROR"; installedBadge.ForeColor = status.ForeColor; install.Enabled = false; restore.Enabled = false; startup.Enabled = false; steamCommand.Enabled = false; }
         }
 
         private void RunChange(bool undo)
