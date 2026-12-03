@@ -1,4 +1,4 @@
-﻿"""Click the calibrated free chest button in a visible Windows Bongo Cat window."""
+﻿"""Click two separately calibrated normal, ready chest buttons in Bongo Cat on Windows."""
 import argparse
 import ctypes as C
 from ctypes import wintypes as W
@@ -9,7 +9,8 @@ import time
 
 EXE = "bongocat.exe"
 OFFSETS = [(x, y) for y in range(-15, 16, 5) for x in range(-15, 16, 5)]
-FORMAT = 1
+FORMAT = 2
+SLOT_KEYS = {"1": 0x77, "2": 0x76}  # F8 / F7
 
 def matches(reference, current):
     if current is None or len(reference) != len(OFFSETS) or len(current) != len(reference):
@@ -85,6 +86,60 @@ def self_test():
             self.assertFalse(g.observe(None, 2, True))
             self.assertFalse(g.observe(True, 3, True))
             self.assertTrue(g.observe(True, 4, True))
+
+        def test_migration_and_atomic_roundtrip(self):
+            import tempfile
+            a = {"size": [240, 160], "point": [45, 50], "rgb": [[225, 175, 37]] * 49}
+            b = {**a, "point": [100, 50]}
+            self.assertFalse(can_assign({"1": a}, "2", a))
+            self.assertTrue(can_assign({"1": a}, "2", b))
+            with tempfile.TemporaryDirectory() as work:
+                path = Path(work) / "calibration.json"
+                path.write_text(json.dumps({**a, "format": 1}), encoding="utf-8")
+                raw = path.read_bytes()
+                self.assertEqual(read_profiles(path), {"1": a})
+                self.assertEqual(path.read_bytes(), raw)
+                save_profiles(path, {"1": a, "2": b})
+                self.assertEqual(read_profiles(path), {"1": a, "2": b})
+
+        def test_dual_slots_and_ambiguity(self):
+            red, blue = [(200, 30, 20)] * 49, [(20, 40, 200)] * 49
+            slots = {"1": {"size": [240, 160], "point": [45, 50], "rgb": red},
+                     "2": {"size": [240, 160], "point": [100, 50], "rgb": blue}}
+
+            class Fake:
+                clicked = []
+                multi = True
+                def reset_process_cache(self):
+                    pass
+                def windows(self):
+                    return [(7, self.geometry(7)), (8, self.geometry(8))] if self.multi else [(7, self.geometry(7))]
+                def geometry(self, _):
+                    return (100, 200, 240, 160)
+                def capture(self, _, x, y):
+                    return red if (x, y) == (145, 250) else blue if (x, y) == (200, 250) else None
+                def idle(self):
+                    return True
+                def click(self, h, x, y):
+                    self.clicked.append((h, x, y))
+                    return True
+
+            fake = Fake()
+            gates = {key: ReadyGate() for key in slots}
+            scan(fake, slots, gates, 1, False)
+            scan(fake, slots, gates, 2, False)
+            self.assertEqual(fake.clicked, [])
+            fake.multi = False
+            scan(fake, slots, gates, 3, False)
+            self.assertEqual(fake.clicked, [])
+            scan(fake, slots, gates, 4, False)
+            self.assertEqual(fake.clicked, [(7, 145, 250)])
+            scan(fake, slots, gates, 5, False)
+            self.assertEqual(fake.clicked, [(7, 145, 250), (7, 200, 250)])
+            scan(fake, slots, gates, 6, False)
+            self.assertEqual(len(fake.clicked), 2)
+            scan(fake, slots, {key: ReadyGate() for key in slots}, 7, True)
+            self.assertEqual(len(fake.clicked), 2)
 
     result = unittest.TextTestRunner(verbosity=2).run(
         unittest.defaultTestLoader.loadTestsFromTestCase(Test))
@@ -247,20 +302,52 @@ class Windows:
 def config_path():
     return Path(os.environ["LOCALAPPDATA"]) / "BongoAutoVisual" / "calibration.json"
 
-def read_profile(path):
-    if not path.is_file():
-        return None
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data["format"] != FORMAT:
-        raise ValueError("Formato de calibracion desconocido")
+def validate_slot(data):
     w, h = data["size"]
     x, y = data["point"]
     rgb = data["rgb"]
-    if not (15 <= x < w - 15 and 15 <= y < h - 15 and len(rgb) == len(OFFSETS)
+    if not (all(type(v) is int for v in (w, h, x, y))
+            and 15 <= x < w - 15 and 15 <= y < h - 15 and len(rgb) == len(OFFSETS)
             and all(len(c) == 3 and all(type(v) is int and 0 <= v <= 255 for v in c)
                     for c in rgb)):
         raise ValueError("Calibracion no valida")
-    return data
+    return {"size": [w, h], "point": [x, y], "rgb": rgb}
+
+def can_assign(slots, slot, candidate):
+    other = slots.get("2" if slot == "1" else "1")
+    if other is None or other["size"] != candidate["size"]:
+        return True
+    x, y = candidate["point"]
+    ox, oy = other["point"]
+    return abs(x - ox) > 30 or abs(y - oy) > 30
+
+def read_profiles(path):
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data["format"] == 1:
+        return {"1": validate_slot(data)}
+    if data["format"] != FORMAT or not isinstance(data["slots"], dict):
+        raise ValueError("Formato de calibracion desconocido")
+    if set(data["slots"]) - set(SLOT_KEYS):
+        raise ValueError("Cofre desconocido")
+    slots = {key: validate_slot(value) for key, value in data["slots"].items()}
+    if not all(can_assign(slots, key, value) for key, value in slots.items()):
+        raise ValueError("Puntos de calibracion superpuestos")
+    return slots
+
+def save_profiles(path, slots):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_suffix(".tmp")
+    temp_path.write_text(json.dumps({"format": FORMAT, "slots": slots}), encoding="utf-8")
+    temp_path.replace(path)
+
+def target_window(win, slots):
+    # Fail closed if there are multiple viable Bongo Cat windows. Both slots
+    # are checked in the same unique game window, never in separate apps.
+    sizes = {tuple(slot["size"]) for slot in slots.values()}
+    windows = [(hwnd, rect) for hwnd, rect in win.windows() if rect[2:] in sizes]
+    return windows[0] if len(windows) == 1 else None
 
 def calibrate(win):
     cursor = win.cursor_xy()
@@ -289,7 +376,7 @@ def calibrate(win):
     if rgb is None or len({tuple(channel // 16 for channel in c) for c in rgb}) < 7:
         print("Calibracion cancelada: boton oculto o imagen poco distintiva.", flush=True)
         return None
-    return {"format": FORMAT, "size": [w, height], "point": [dx, dy], "rgb": rgb}
+    return {"size": [w, height], "point": [dx, dy], "rgb": rgb}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -318,55 +405,79 @@ def main():
     finally:
         win.close(mutex)
 
+def scan(win, slots, gates, now, simulation):
+    win.reset_process_cache()
+    target = target_window(win, slots)
+    if not target:
+        for gate in gates.values():
+            gate.observe(None, now, False)
+        return
+    hwnd, (ox, oy, w, h) = target
+    idle = simulation or win.idle()
+    ready = []
+    for key, slot in slots.items():
+        gate = gates[key]
+        if slot["size"] != [w, h]:
+            gate.observe(None, now, False)
+            continue
+        dx, dy = slot["point"]
+        x, y = ox + dx, oy + dy
+        rgb = win.capture(hwnd, x, y)
+        seen = None if rgb is None else matches(slot["rgb"], rgb)
+        if gate.observe(seen, now, idle):
+            ready.append((key, slot, x, y))
+    # Never click twice from the same observation: the first click can
+    # change the screen. The other independently armed slot is rescanned.
+    for key, slot, x, y in ready:
+        if simulation:
+            print(f"Cofre {key} detectado. Simulacion: no se ha pulsado.", flush=True)
+            gates[key].clicked(now)
+        elif (win.geometry(hwnd) == (ox, oy, w, h)
+              and matches(slot["rgb"], win.capture(hwnd, x, y)) and win.click(hwnd, x, y)):
+            print(f"Pulsado el boton calibrado del cofre {key}.", flush=True)
+            gates[key].clicked(now)
+            return
+
 def run(win, simulation):
     path = config_path()
     try:
-        profile = read_profile(path)
+        slots = read_profiles(path)
     except (ValueError, KeyError, TypeError, OSError):
-        profile = None
-    print("Ctrl+Alt+F8: calibrar sobre un cofre GRATIS y LISTO. Ctrl+Alt+F9: salir.", flush=True)
+        print("No se pudo leer la calibracion existente; se conserva sin cambios.", flush=True)
+        return 1
+    print("Cofre 1: Ctrl+Alt+F8. Cofre 2: Ctrl+Alt+F7. Salir: Ctrl+Alt+F9.", flush=True)
+    print("Calibra solo botones de cofres normales listos. No calibres compras ni intercambios.", flush=True)
     print("Simulacion (no pulsa)." if simulation else "Auto-reclamo visual iniciado.", flush=True)
-    gate = ReadyGate()
-    was_calibrating = False
+    slots = dict(sorted(slots.items()))
+    if slots:
+        print("Cofres activos: " + ", ".join(slots), flush=True)
+    gates = {key: ReadyGate() for key in SLOT_KEYS}
+    held = set()
     next_scan = 0.0
     while not win.hotkey(0x78):  # F9
         now = time.monotonic()
-        calibration_key = win.hotkey(0x77)  # F8
-        if calibration_key and not was_calibrating:
+        pressed = {key for key, vk in SLOT_KEYS.items() if win.hotkey(vk)}
+        if len(pressed) == 1 and not pressed <= held:
+            key = next(iter(pressed))
             win.reset_process_cache()
-            new_profile = calibrate(win)
-            if new_profile is not None:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                temp_path = path.with_suffix(".tmp")
-                temp_path.write_text(json.dumps(new_profile), encoding="utf-8")
-                temp_path.replace(path)
-                profile = new_profile
-                gate = ReadyGate()
-                print("Calibracion guardada.", flush=True)
+            profile = calibrate(win)
+            if profile is not None and not can_assign(slots, key, profile):
+                print("Calibracion cancelada: los dos puntos deben estar separados.", flush=True)
+            elif profile is not None:
+                staged = dict(sorted({**slots, key: profile}.items()))
+                try:
+                    save_profiles(path, staged)
+                except OSError:
+                    print("No se pudo guardar; se conserva la calibracion anterior.", flush=True)
+                else:
+                    slots = staged
+                    gates[key] = ReadyGate()
+                    print(f"Cofre {key}: calibracion guardada.", flush=True)
             next_scan = time.monotonic() + 1.0
-        was_calibrating = calibration_key
-        if now >= next_scan and profile:
+        held = pressed
+        if not pressed and now >= next_scan and slots:
             next_scan = now + 0.7
-            win.reset_process_cache()
-            w, h = profile["size"]
-            dx, dy = profile["point"]
-            located = []
-            for hwnd, (ox, oy, cw, ch) in win.windows():
-                if (cw, ch) == (w, h) and win.root_at(ox + dx, oy + dy) == hwnd:
-                    located.append((hwnd, ox + dx, oy + dy))
-            if len(located) == 1:
-                hwnd, x, y = located[0]
-                rgb = win.capture(hwnd, x, y)
-                seen = None if rgb is None else matches(profile["rgb"], rgb)
-                if gate.observe(seen, now, win.idle() or simulation):
-                    if simulation:
-                        print("Cofre detectado. Simulacion: no se ha pulsado.", flush=True)
-                        gate.clicked(now)
-                    elif matches(profile["rgb"], win.capture(hwnd, x, y)) and win.click(hwnd, x, y):
-                        print("Pulsado el boton calibrado del cofre.", flush=True)
-                        gate.clicked(now)
-            else:
-                gate.observe(None, now, False)
+            scan(win, slots, gates, now, simulation)
         time.sleep(0.06)
     return 0
 
